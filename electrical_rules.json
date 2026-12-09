@@ -1,0 +1,92 @@
+{
+  "description": "Electrical items added when the user says 'add electrical items'. Add only items NOT already present in the uploaded list (use equivalents below).",
+  "collapsible_gate": {
+    "items": [
+      "Controller Panel with VVVF Drive",
+      "Car Operating Panel (COP) with Display",
+      "Landing Push Buttons with Floor Indicators",
+      "Travelling Cable (Flat)",
+      "Wiring Harness, Conduits and Junction Boxes",
+      "Limit Switches and Magnetic Sensors",
+      "Gate / Door Contact Switches",
+      "Emergency Alarm Bell and Intercom",
+      "Car LED Light and Fan"
+    ],
+    "controller_default": "Controller Panel with VVVF Drive"
+  },
+  "auto_door": {
+    "items": [
+      "Flat Cable (M) 49x3",
+      "4 Core Cable 0.75 (M) (Flat)",
+      "6 Core Cable Round",
+      "AD Sensor",
+      "Wire Coils",
+      "J Box",
+      "Connector",
+      "In Box",
+      "A+B",
+      "NC Limit Switch",
+      "NO Limit Switch",
+      "TVS Pencil Sensor",
+      "Fan",
+      "Limit Cam Full",
+      "C/H Yellow Big",
+      "M/S C/H",
+      "Square Magnet",
+      "Telephone Cable",
+      "Flexible 3/4",
+      "Saddle 3/4",
+      "In Tapes",
+      "Tie 250 mm",
+      "Limit Patti",
+      "COP H/S AD",
+      "LOP H/S"
+    ],
+    "controller_default": "HP Mount Controller with ARD & Batteries",
+    "note": "Detailed wiring list. Controller is added as its own line before COP H/S AD and LOP H/S."
+  },
+  "ard": {
+    "item": "ARD with Battery",
+    "rule": "Ask the user 'Include ARD (with battery)?'. If yes and the controller name does not already contain ARD, add 'ARD with Battery'. If controller name contains 'ARD', never add a separate ARD. If the uploaded list already has ARD, never add it again."
+  },
+  "equivalents_do_not_duplicate": [
+    [
+      "Fan",
+      "Car LED Light and Fan",
+      "Fan Grill is NOT a fan - keep both Fan Grill (in cabin line) and Fan"
+    ],
+    [
+      "Infrared Door Curtain (Sensor)",
+      "AD Sensor"
+    ],
+    [
+      "Junction Box",
+      "J Box",
+      "Wiring Harness, Conduits and Junction Boxes"
+    ],
+    [
+      "Limit Switch Patti",
+      "Limit Patti",
+      "Limit Switches and Magnetic Sensors"
+    ],
+    [
+      "Limit Cutting Cam",
+      "Limit Cam Full",
+      "Limit Cam 1200 mm (inside Bracket Set)"
+    ],
+    [
+      "ARD with Battery",
+      "HP Mount Controller with ARD & Batteries"
+    ],
+    [
+      "Gate Locks",
+      "Gate Lock Box (Excel Model)",
+      "Gate / Door Contact Switches (different - keep both)"
+    ]
+  ],
+  "never_add": [
+    "MRL anything unless the lift is MRL",
+    "Diverted Pulley unless in uploaded list",
+    "prices, quantities or supplier names"
+  ]
+}

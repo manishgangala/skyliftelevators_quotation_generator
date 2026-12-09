@@ -1,12 +1,13 @@
-"""SQLite persistence for quotations, learned OCR corrections, and custom items."""
+"""SQLite persistence for quotations, drafts, auth sessions, corrections, custom items, and WhatsApp bot sessions."""
 
 from __future__ import annotations
 
 import base64
 import json
 import os
+import secrets
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,23 @@ def init_db() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 item_name TEXT UNIQUE NOT NULL,
                 created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS draft_state (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                state_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS auth_tokens (
+                token TEXT PRIMARY KEY,
+                expires_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS wa_sessions (
+                phone TEXT PRIMARY KEY,
+                state_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
             );
             """
         )
@@ -227,11 +245,119 @@ def get_custom_items() -> list[str]:
     return [r["item_name"] for r in rows]
 
 
+def save_draft(state: dict[str, Any]) -> None:
+    """Persist unfinished wizard state so the user resumes right where they paused."""
+    init_db()
+    now = datetime.now().isoformat(timespec="seconds")
+    payload = json.dumps(state, ensure_ascii=False)
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO draft_state (id, state_json, updated_at)
+            VALUES (1, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                state_json = excluded.state_json,
+                updated_at = excluded.updated_at
+            """,
+            (payload, now),
+        )
+
+
+def load_draft() -> dict[str, Any] | None:
+    init_db()
+    with _connect() as conn:
+        row = conn.execute("SELECT state_json FROM draft_state WHERE id = 1").fetchone()
+    if not row:
+        return None
+    try:
+        data = json.loads(row["state_json"])
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def clear_draft() -> None:
+    init_db()
+    with _connect() as conn:
+        conn.execute("DELETE FROM draft_state WHERE id = 1")
+
+
+def create_auth_token(days: int = 14) -> str:
+    init_db()
+    token = secrets.token_urlsafe(24)
+    expires = (datetime.now() + timedelta(days=days)).isoformat(timespec="seconds")
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO auth_tokens (token, expires_at) VALUES (?, ?)",
+            (token, expires),
+        )
+    return token
+
+
+def validate_auth_token(token: str | None) -> bool:
+    if not token:
+        return False
+    init_db()
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT expires_at FROM auth_tokens WHERE token = ?", (token,)
+        ).fetchone()
+    if not row:
+        return False
+    try:
+        return datetime.fromisoformat(row["expires_at"]) > datetime.now()
+    except Exception:
+        return False
+
+
+def revoke_auth_token(token: str | None) -> None:
+    if not token:
+        return
+    init_db()
+    with _connect() as conn:
+        conn.execute("DELETE FROM auth_tokens WHERE token = ?", (token,))
+
+
+def get_wa_session(phone: str) -> dict[str, Any] | None:
+    init_db()
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT state_json FROM wa_sessions WHERE phone = ?", (phone,)
+        ).fetchone()
+    if not row:
+        return None
+    try:
+        return json.loads(row["state_json"])
+    except Exception:
+        return None
+
+
+def save_wa_session(phone: str, state: dict[str, Any]) -> None:
+    init_db()
+    now = datetime.now().isoformat(timespec="seconds")
+    with _connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO wa_sessions (phone, state_json, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(phone) DO UPDATE SET
+                state_json = excluded.state_json,
+                updated_at = excluded.updated_at
+            """,
+            (phone, json.dumps(state, ensure_ascii=False), now),
+        )
+
+
+def clear_wa_session(phone: str) -> None:
+    init_db()
+    with _connect() as conn:
+        conn.execute("DELETE FROM wa_sessions WHERE phone = ?", (phone,))
+
+
 def export_backup_json() -> str:
     init_db()
     quotations = get_recent_quotations(MAX_QUOTATIONS)
     exported_q = []
-    # Export oldest -> newest so restore preserves order
     for q in reversed(quotations):
         exported_q.append(
             {

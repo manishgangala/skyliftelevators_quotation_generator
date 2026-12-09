@@ -40,7 +40,13 @@ All 8 files in `supplier_image_samples/` were processed end-to-end through `ocr_
   2. `Quotation_Chandrashekar_Garu_AutoDoor_SKYLIFT_ELEVATORS.pdf` (Auto Door, G+3, 6 Passengers) — 2 pages.
   3. `Quotation_Mohd_Naser_ShaftSize_SKYLIFT_ELEVATORS.pdf` (Shaft Size 5.7 x 5.8 ft shown) — 2 pages.
   4. `Quotation_Srinivas_Reddy_LongList50_SKYLIFT_ELEVATORS.pdf` (50 items long list, page break & repeated header verification) — 2 pages.
-- **Streamlit App Smoke Test**: Started `streamlit run app.py --server.port 8599 --server.headless true` and verified `HTTP 200` response.
+- **Streamlit App Smoke Test**: Started `streamlit run app.py --server.port 8598 --server.headless true` and verified `HTTP 200` response.
+- **v2 Hardening & Upgrades Verification (`test_v2.py` + HTTP smoke checks)**: Passed (`ALL V2 TESTS PASSED!`):
+  - Verified `knowledge.py` embedded fallbacks succeed with zero `FileNotFoundError` even when `knowledge/` is absent.
+  - Verified `pdf_generator.py` left-side fallback renders both `SKYLIFT` and `ELEVATORS` when `brand/logo.png` is absent (`fallback_logo_p1.png` visually inspected).
+  - Verified SQLite draft persistence (`save_draft`, `load_draft`, `clear_draft`) and 14-day auth session tokens (`create_auth_token`, `validate_auth_token`, `revoke_auth_token`).
+  - Verified `whatsapp_bot.py` end-to-end 7-turn image-to-PDF state machine (`Quotation_Ramesh_Garu_SKYLIFT_ELEVATORS.pdf`) plus live `uvicorn` `/health` (`{"ok":true}`) and `/webhook` challenge verification (`CHALLENGE_OK`).
+  - Verified large 3024x4032 JPEG handling without crashes.
 
 ---
 

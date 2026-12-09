@@ -49,11 +49,19 @@ def safe_pdf_filename(client_name: str) -> str:
     return f"Quotation_{cleaned}_SKYLIFT_ELEVATORS.pdf"
 
 
+def _find_logo_path() -> Path | None:
+    for p in (BASE_DIR / "brand" / "logo.png", BASE_DIR / "logo.png"):
+        if p.exists():
+            return p
+    return None
+
+
 def _load_cropped_logo_bytes() -> tuple[io.BytesIO | None, float, float]:
     """Load brand/logo.png, composite onto white background, trim outer margins, and return buffer + (w, h) px."""
-    if not LOGO_PATH.exists():
+    logo_path = _find_logo_path()
+    if logo_path is None:
         return None, 1.0, 1.0
-    raw = Image.open(LOGO_PATH).convert("RGBA")
+    raw = Image.open(logo_path).convert("RGBA")
     white_bg = Image.new("RGBA", raw.size, (255, 255, 255, 255))
     im = Image.alpha_composite(white_bg, raw).convert("RGB")
     w, h = im.size
@@ -244,13 +252,32 @@ def generate_quotation_pdf(
 
     # 1. Header band: Logo left + Company info right
     logo_buf, lw, lh = _load_cropped_logo_bytes()
-    logo_target_w = 2.65 * cm
+    logo_target_w = 2.95 * cm
     logo_target_h = logo_target_w * (lh / lw)
-    logo_flowable = (
-        RLImage(logo_buf, width=logo_target_w, height=logo_target_h)
-        if logo_buf is not None
-        else Paragraph("SKYLIFT", s_company)
-    )
+    if logo_buf is not None:
+        logo_flowable = RLImage(logo_buf, width=logo_target_w, height=logo_target_h)
+    else:
+        s_logo_fb = ParagraphStyle(
+            "LogoFallback", parent=base["Normal"], fontName="Helvetica-Bold",
+            fontSize=12.5, leading=14.5, textColor=NAVY, alignment=TA_CENTER,
+        )
+        logo_flowable = Table(
+            [[Paragraph(
+                "SKYLIFT<br/><font size='9' color='#C09026'>ELEVATORS</font>",
+                s_logo_fb,
+            )]],
+            colWidths=[2.95 * cm],
+        )
+        logo_flowable.setStyle(
+            TableStyle(
+                [
+                    ("BOX", (0, 0), (-1, -1), 1.2, GOLD),
+                    ("BACKGROUND", (0, 0), (-1, -1), LIGHT_GREY),
+                    ("TOPPADDING", (0, 0), (-1, -1), 8),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+                ]
+            )
+        )
 
     right_header = [
         Paragraph("SKYLIFT ELEVATORS", s_company),
@@ -267,7 +294,7 @@ def generate_quotation_pdf(
     ]
     header_tbl = Table(
         [[logo_flowable, right_header]],
-        colWidths=[3.1 * cm, content_width - 3.1 * cm],
+        colWidths=[3.3 * cm, content_width - 3.3 * cm],
     )
     header_tbl.setStyle(
         TableStyle(
