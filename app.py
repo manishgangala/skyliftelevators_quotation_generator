@@ -1,9 +1,10 @@
-"""Skylift Elevators — Gen-Z Mobile-First Quotation Maker & Quick Chat Bot."""
+"""Skylift Elevators — Mobile-First Quotation Maker (Clean App UI)."""
 
 from __future__ import annotations
 
 import base64
 import html
+import importlib
 import json
 import os
 import urllib.parse
@@ -13,6 +14,14 @@ from typing import Any
 
 import streamlit as st
 import streamlit.components.v1 as components
+
+import database as _db_mod
+import knowledge as _kn_mod
+
+if not hasattr(_db_mod, "clear_draft"):
+    importlib.reload(_db_mod)
+if not hasattr(_kn_mod, "_FALLBACK_ITEMS_MASTER"):
+    importlib.reload(_kn_mod)
 
 from database import (
     add_custom_item,
@@ -61,115 +70,210 @@ DRAFT_KEYS = [
     "main_items",
     "electrical_items",
     "items_loaded",
-    "chat_step",
 ]
 
 st.set_page_config(
-    page_title="Skylift Elevators — Quotation Studio",
-    page_icon="⚡",
+    page_title="Skylift Elevators — Quotation Maker",
+    page_icon="🛗",
     layout="centered",
     initial_sidebar_state="collapsed",
 )
 
 
-def _inject_genz_css() -> None:
+def _inject_app_css() -> None:
     st.markdown(
         """
         <style>
         @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap');
 
-        html, body, [class*="css"] {
+        /* Force light high-contrast palette even when phone browser is in Dark Mode */
+        :root, html, body, .stApp {
+            color-scheme: light !important;
             font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
-            font-size: 16px;
-        }
-        .stApp {
-            background: linear-gradient(180deg, #F8FBFF 0%, #EAF4FF 55%, #F5F9FF 100%);
-        }
-        .block-container {
-            max-width: 680px !important;
-            padding-top: 0.75rem !important;
-            padding-bottom: 3.5rem !important;
-            padding-left: 0.85rem !important;
-            padding-right: 0.85rem !important;
-            overflow-x: hidden;
-        }
-        #MainMenu, footer {visibility: hidden;}
-        header[data-testid="stHeader"] {
-            background: transparent;
-            height: 0.35rem;
+            background: linear-gradient(180deg, #F4F8FF 0%, #EBF3FF 60%, #F7FAFF 100%) !important;
+            color: #0F172A !important;
         }
 
-        /* Tactile Gen-Z Buttons */
-        div.stButton > button, div.stDownloadButton > button {
-            min-height: 50px !important;
-            font-size: 0.98rem !important;
+        .block-container {
+            max-width: 640px !important;
+            padding-top: 0.9rem !important;
+            padding-bottom: 4.5rem !important;
+            padding-left: 0.95rem !important;
+            padding-right: 0.95rem !important;
+            overflow-x: hidden !important;
+        }
+
+        /* Hide Streamlit header clutter that overlaps mobile cards */
+        #MainMenu, footer, header[data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stDecoration"] {
+            display: none !important;
+            visibility: hidden !important;
+            height: 0 !important;
+        }
+
+        /* Explicit high-contrast dark text on all standard elements */
+        .stApp p, .stApp span, .stApp label, .stApp small, .stApp li,
+        .stApp h1, .stApp h2, .stApp h3, .stApp h4,
+        div[data-testid="stMarkdownContainer"] *,
+        div[data-testid="stWidgetLabel"] *,
+        div[data-testid="stCaptionContainer"] * {
+            color: #0F172A !important;
+        }
+        .stApp h2, .stApp h3 {
+            font-size: 1.32rem !important;
+            font-weight: 800 !important;
+            letter-spacing: -0.01em !important;
+            margin-top: 0.35rem !important;
+            margin-bottom: 0.55rem !important;
+        }
+        div[data-testid="stWidgetLabel"] p {
+            font-size: 1.05rem !important;
+            font-weight: 700 !important;
+            color: #0F172A !important;
+            margin-bottom: 0.25rem !important;
+        }
+
+        /* Force full-width buttons & tactile 54px phone tap targets */
+        div.stButton, div.stDownloadButton, div[data-testid="stFormSubmitButton"] {
+            width: 100% !important;
+        }
+        div.stButton > button,
+        div.stDownloadButton > button,
+        div[data-testid="stFormSubmitButton"] > button {
+            width: 100% !important;
+            min-height: 52px !important;
+            font-size: 1.05rem !important;
             font-weight: 700 !important;
             border-radius: 16px !important;
-            width: 100%;
-            transition: all 0.16s ease !important;
-            border: 1.5px solid #CFE3FA !important;
-            background: rgba(255, 255, 255, 0.92) !important;
+            border: 1.5px solid #CBD5E1 !important;
+            background: #FFFFFF !important;
             color: #0F172A !important;
-            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05) !important;
+            -webkit-text-fill-color: #0F172A !important;
+            box-shadow: 0 4px 14px -4px rgba(15, 23, 42, 0.08) !important;
+            transition: transform 0.14s ease, box-shadow 0.14s ease !important;
         }
-        div.stButton > button:hover, div.stDownloadButton > button:hover {
-            border-color: #38BDF8 !important;
-            transform: translateY(-1px);
+        div.stButton > button p,
+        div.stDownloadButton > button p,
+        div[data-testid="stFormSubmitButton"] > button p {
+            color: #0F172A !important;
+            font-size: 1.04rem !important;
+            font-weight: 700 !important;
         }
-        div.stButton > button[kind="primary"], div.stDownloadButton > button[kind="primary"] {
+
+        /* Primary CTA buttons (sky-to-indigo gradient, crisp white text) */
+        button[kind="primary"],
+        button[kind="primaryFormSubmit"],
+        button[data-testid="stBaseButton-primary"],
+        button[data-testid="stBaseButton-primaryFormSubmit"] {
             background: linear-gradient(135deg, #0EA5E9 0%, #2563EB 100%) !important;
             border: none !important;
             color: #FFFFFF !important;
-            box-shadow: 0 10px 22px -6px rgba(14, 165, 233, 0.45) !important;
+            -webkit-text-fill-color: #FFFFFF !important;
+            box-shadow: 0 10px 24px -6px rgba(37, 99, 235, 0.45) !important;
         }
-        div.stButton > button[kind="primary"]:hover {
-            background: linear-gradient(135deg, #0284C7 0%, #1D4ED8 100%) !important;
+        button[kind="primary"] *,
+        button[kind="primaryFormSubmit"] *,
+        button[data-testid="stBaseButton-primary"] *,
+        button[data-testid="stBaseButton-primaryFormSubmit"] * {
+            color: #FFFFFF !important;
+            -webkit-text-fill-color: #FFFFFF !important;
         }
 
-        /* Inputs & Uploader */
-        input, textarea, select {
+        /* Keep 2-column nav/action bars and 4-column item action buttons side-by-side on mobile */
+        div[data-testid="stHorizontalBlock"] {
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            gap: 0.5rem !important;
+            align-items: stretch !important;
+        }
+        div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+            min-width: 0 !important;
+            flex: 1 1 0% !important;
+        }
+
+        /* Text inputs & textareas: always crisp white box + dark text */
+        input, textarea,
+        div[data-baseweb="input"],
+        div[data-baseweb="input"] > div,
+        div[data-baseweb="base-input"],
+        div[data-baseweb="base-input"] > div,
+        div[data-baseweb="textarea"] > div {
+            background-color: #FFFFFF !important;
+            color: #0F172A !important;
+            -webkit-text-fill-color: #0F172A !important;
+            caret-color: #0F172A !important;
+            border-radius: 14px !important;
+            font-size: 1.06rem !important;
+            font-weight: 600 !important;
+        }
+        div[data-baseweb="input"] > div,
+        div[data-baseweb="base-input"] > div,
+        div[data-baseweb="textarea"] > div {
+            min-height: 50px !important;
+            border: 1.5px solid #BFDBFE !important;
+            box-shadow: 0 2px 8px rgba(14, 165, 233, 0.06) !important;
+        }
+        input::placeholder, textarea::placeholder {
+            color: #64748B !important;
+            -webkit-text-fill-color: #64748B !important;
+            opacity: 1 !important;
+        }
+        /* Password eye icon visibility */
+        div[data-baseweb="input"] svg {
+            fill: #334155 !important;
+            color: #334155 !important;
+        }
+
+        /* Checkbox & Radio Pill Cards */
+        div[data-testid="stCheckbox"] label,
+        div[data-testid="stCheckbox"] label span {
+            color: #0F172A !important;
             font-size: 1rem !important;
             font-weight: 600 !important;
         }
-        div[data-baseweb="input"] > div, div[data-baseweb="base-input"] > div, textarea {
-            min-height: 48px !important;
-            border-radius: 14px !important;
-            border: 1.5px solid #CBE1FA !important;
-            background: rgba(255, 255, 255, 0.96) !important;
-        }
-        section[data-testid="stFileUploaderDropzone"] {
-            border-radius: 20px !important;
-            border: 2px dashed #38BDF8 !important;
-            background: rgba(255, 255, 255, 0.85) !important;
-            padding: 1rem !important;
-        }
-
-        /* Pill Radio Cards */
         div[role="radiogroup"] {
-            gap: 0.45rem;
+            gap: 0.5rem !important;
         }
         div[role="radiogroup"] > label {
-            background: rgba(255, 255, 255, 0.92);
-            border: 1.5px solid #CBE1FA;
-            border-radius: 14px;
-            padding: 0.55rem 0.9rem !important;
-            min-height: 46px;
-            display: flex;
-            align-items: center;
-            box-shadow: 0 2px 8px rgba(14, 165, 233, 0.06);
+            background: #FFFFFF !important;
+            border: 1.5px solid #CBD5E1 !important;
+            border-radius: 14px !important;
+            padding: 0.65rem 1rem !important;
+            min-height: 48px !important;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04) !important;
+        }
+        div[role="radiogroup"] > label p {
+            color: #0F172A !important;
+            font-size: 1.02rem !important;
+            font-weight: 700 !important;
         }
 
-        /* Hero Banner (PrintBro / Gen-Z dark slate + electric sky & gold accents) */
+        /* File uploader dropzone */
+        section[data-testid="stFileUploaderDropzone"] {
+            border-radius: 18px !important;
+            border: 2px dashed #0EA5E9 !important;
+            background: #FFFFFF !important;
+            padding: 1.15rem !important;
+        }
+        section[data-testid="stFileUploaderDropzone"] * {
+            color: #0F172A !important;
+        }
+        section[data-testid="stFileUploaderDropzone"] button {
+            background: #EFF6FF !important;
+            color: #0369A1 !important;
+            border: 1.5px solid #7DD3FC !important;
+            border-radius: 12px !important;
+            font-weight: 700 !important;
+        }
+
+        /* Hero Header */
         .sky-hero {
-            background: radial-gradient(circle at top right, rgba(14, 165, 233, 0.28), transparent 55%),
-                        linear-gradient(135deg, #0F172A 0%, #122043 65%, #1E293B 100%);
-            color: #FFFFFF;
-            padding: 1rem 1.1rem;
+            background: radial-gradient(circle at top right, rgba(14, 165, 233, 0.34), transparent 58%),
+                        linear-gradient(135deg, #0F172A 0%, #122043 68%, #1E293B 100%);
+            padding: 1.05rem 1.15rem;
             border-radius: 22px;
-            border: 1.5px solid rgba(56, 189, 248, 0.35);
-            box-shadow: 0 16px 34px -12px rgba(15, 23, 42, 0.38);
-            margin-bottom: 0.75rem;
-            position: relative;
+            border: 1.5px solid rgba(56, 189, 248, 0.38);
+            box-shadow: 0 14px 30px -10px rgba(15, 23, 42, 0.36);
+            margin-bottom: 0.85rem;
         }
         .sky-hero-top {
             display: flex;
@@ -177,156 +281,170 @@ def _inject_genz_css() -> None:
             justify-content: space-between;
             gap: 0.5rem;
         }
-        .sky-hero h1 {
-            margin: 0;
-            font-size: 1.2rem;
-            font-weight: 800;
-            letter-spacing: 0.3px;
-            color: #FFFFFF;
+        .sky-hero h1, .sky-hero-title {
+            margin: 0 !important;
+            font-size: 1.32rem !important;
+            font-weight: 800 !important;
+            letter-spacing: 0.3px !important;
+            color: #FFFFFF !important;
         }
         .sky-hero-sub {
-            margin: 0.25rem 0 0 0;
-            font-size: 0.82rem;
-            color: #BAE6FD;
-            font-weight: 600;
+            margin: 0.25rem 0 0 0 !important;
+            font-size: 0.92rem !important;
+            color: #BAE6FD !important;
+            font-weight: 600 !important;
         }
         .live-pill {
             display: inline-flex;
             align-items: center;
             gap: 6px;
-            background: rgba(16, 185, 129, 0.16);
-            border: 1px solid rgba(52, 211, 153, 0.45);
-            color: #6EE7B7;
-            font-size: 0.72rem;
-            font-weight: 800;
-            padding: 0.2rem 0.6rem;
+            background: rgba(16, 185, 129, 0.2);
+            border: 1px solid rgba(52, 211, 153, 0.5);
+            color: #6EE7B7 !important;
+            font-size: 0.8rem !important;
+            font-weight: 800 !important;
+            padding: 0.25rem 0.7rem;
             border-radius: 999px;
             white-space: nowrap;
         }
         .live-dot {
-            width: 7px;
-            height: 7px;
+            width: 8px;
+            height: 8px;
             border-radius: 50%;
             background: #10B981;
             display: inline-block;
         }
 
-        /* Stepper Pills */
+        /* 4-Step Progress Bar */
         .stepper-wrap {
             display: grid;
             grid-template-columns: repeat(4, 1fr);
             gap: 6px;
-            margin: 0.5rem 0 0.75rem 0;
+            margin: 0.35rem 0 0.9rem 0;
         }
         .step-pill {
             text-align: center;
-            font-size: 0.75rem;
-            font-weight: 700;
-            padding: 0.42rem 0.25rem;
+            font-size: 0.86rem !important;
+            font-weight: 700 !important;
+            padding: 0.52rem 0.2rem;
             border-radius: 12px;
-            background: rgba(255, 255, 255, 0.85);
-            border: 1.5px solid #DCEBFA;
-            color: #64748B;
+            background: #FFFFFF;
+            border: 1.5px solid #CBD5E1;
+            color: #475569 !important;
         }
         .step-pill.active {
-            background: linear-gradient(135deg, #0EA5E9 0%, #2563EB 100%);
-            color: #FFFFFF;
-            border-color: transparent;
-            box-shadow: 0 6px 14px -4px rgba(37, 99, 235, 0.4);
+            background: linear-gradient(135deg, #0EA5E9 0%, #2563EB 100%) !important;
+            color: #FFFFFF !important;
+            border-color: transparent !important;
+            box-shadow: 0 6px 14px -4px rgba(37, 99, 235, 0.42);
         }
         .step-pill.done {
-            background: #ECFDF5;
-            color: #047857;
-            border-color: #A7F3D0;
+            background: #ECFDF5 !important;
+            color: #047857 !important;
+            border-color: #6EE7B7 !important;
         }
 
-        /* Glass Cards */
+        /* Structured App Cards */
         .glass-card {
-            background: rgba(255, 255, 255, 0.9);
-            backdrop-filter: blur(14px);
-            border: 1.5px solid #CBE4FD;
+            background: #FFFFFF !important;
+            border: 1.5px solid #CBD5E1 !important;
             border-radius: 20px;
-            padding: 0.9rem 1rem;
-            margin-bottom: 0.7rem;
-            box-shadow: 0 10px 26px -12px rgba(14, 165, 233, 0.22);
+            padding: 1rem 1.05rem;
+            margin-bottom: 0.75rem;
+            box-shadow: 0 8px 22px -10px rgba(15, 23, 42, 0.10);
+            font-size: 1.04rem !important;
+            line-height: 1.6 !important;
+            color: #0F172A !important;
         }
-        .gold-highlight {
-            background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);
-            border: 1.5px solid #F59E0B;
-            border-radius: 18px;
-            padding: 0.8rem 1rem;
-            margin: 0.45rem 0 0.75rem 0;
-            color: #0F172A;
+        .glass-card * {
+            color: #0F172A !important;
         }
-        .resume-banner {
-            background: linear-gradient(135deg, #EEF2FF 0%, #E0F2FE 100%);
-            border: 1.5px solid #7DD3FC;
-            border-radius: 16px;
-            padding: 0.65rem 0.9rem;
-            margin-bottom: 0.65rem;
-            font-size: 0.86rem;
-            color: #0F172A;
-            font-weight: 600;
+        .kv-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.32rem 0;
+            border-bottom: 1px solid #F1F5F9;
+            font-size: 1.02rem !important;
+        }
+        .kv-row:last-child { border-bottom: none; }
+        .kv-label {
+            color: #475569 !important;
+            font-weight: 600 !important;
+        }
+        .kv-val {
+            color: #0F172A !important;
+            font-weight: 700 !important;
+            text-align: right;
         }
 
-        /* Item Cards */
-        .item-card {
-            background: rgba(255, 255, 255, 0.95);
-            border: 1.5px solid #DCEBFA;
+        .gold-highlight {
+            background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%) !important;
+            border: 1.5px solid #F59E0B !important;
+            border-radius: 18px;
+            padding: 0.9rem 1.05rem;
+            margin: 0.45rem 0 0.8rem 0;
+            color: #0F172A !important;
+            font-size: 1.08rem !important;
+        }
+        .gold-highlight * { color: #0F172A !important; }
+
+        .resume-banner {
+            background: #EFF6FF !important;
+            border: 1.5px solid #60A5FA !important;
             border-radius: 16px;
-            padding: 0.7rem 0.85rem;
-            margin-bottom: 0.38rem;
-            box-shadow: 0 4px 10px -6px rgba(15, 23, 42, 0.12);
+            padding: 0.75rem 0.95rem;
+            margin-bottom: 0.7rem;
+            font-size: 0.98rem !important;
+            color: #0F172A !important;
+            font-weight: 600 !important;
+        }
+        .resume-banner * { color: #0F172A !important; }
+
+        /* Item Review Cards */
+        .item-card {
+            background: #FFFFFF !important;
+            border: 1.5px solid #CBD5E1 !important;
+            border-radius: 16px;
+            padding: 0.8rem 0.95rem;
+            margin-bottom: 0.4rem;
+            font-size: 1.04rem !important;
+            line-height: 1.45 !important;
+            color: #0F172A !important;
         }
         .item-card-yellow {
-            background: #FFFBEB;
-            border: 2px solid #F59E0B;
+            background: #FFFBEB !important;
+            border: 2px solid #F59E0B !important;
             border-radius: 16px;
-            padding: 0.7rem 0.85rem;
-            margin-bottom: 0.38rem;
+            padding: 0.8rem 0.95rem;
+            margin-bottom: 0.4rem;
+            font-size: 1.04rem !important;
+            line-height: 1.45 !important;
+            color: #0F172A !important;
         }
         .item-card-elec {
-            background: linear-gradient(135deg, #F8FAFC 0%, #EFF6FF 100%);
-            border: 1.5px solid #93C5FD;
+            background: #F8FAFC !important;
+            border: 1.5px solid #93C5FD !important;
             border-radius: 16px;
-            padding: 0.7rem 0.85rem;
-            margin-bottom: 0.38rem;
+            padding: 0.8rem 0.95rem;
+            margin-bottom: 0.4rem;
+            font-size: 1.02rem !important;
+            line-height: 1.45 !important;
+            color: #0F172A !important;
+        }
+        .item-card *, .item-card-yellow *, .item-card-elec * {
+            color: #0F172A !important;
         }
         .warn-pill {
             display: inline-block;
-            background: #FEF3C7;
-            color: #92400E;
+            background: #FEF3C7 !important;
+            color: #92400E !important;
             border: 1px solid #F59E0B;
-            font-size: 0.72rem;
-            font-weight: 800;
-            padding: 0.1rem 0.5rem;
+            font-size: 0.78rem !important;
+            font-weight: 800 !important;
+            padding: 0.12rem 0.55rem;
             border-radius: 999px;
-            margin-left: 0.35rem;
-        }
-
-        /* WhatsApp-style Chat Bubbles for Quick Chat Mode */
-        .chat-bot-bubble {
-            background: #FFFFFF;
-            border: 1.5px solid #CBE4FD;
-            border-radius: 18px 18px 18px 4px;
-            padding: 0.75rem 0.95rem;
-            margin-bottom: 0.5rem;
-            max-width: 92%;
-            box-shadow: 0 6px 14px -8px rgba(14, 165, 233, 0.25);
-            color: #0F172A;
-            font-weight: 600;
-        }
-        .chat-user-bubble {
-            background: linear-gradient(135deg, #0EA5E9 0%, #2563EB 100%);
-            color: #FFFFFF;
-            border-radius: 18px 18px 4px 18px;
-            padding: 0.65rem 0.95rem;
-            margin-bottom: 0.5rem;
-            margin-left: auto;
-            max-width: 85%;
-            font-weight: 700;
-            text-align: right;
-            box-shadow: 0 6px 14px -6px rgba(37, 99, 235, 0.35);
+            margin-left: 0.4rem;
         }
         </style>
         """,
@@ -344,7 +462,7 @@ def _get_app_pin() -> str:
 
 
 def _persist_draft() -> None:
-    """Save current unfinished wizard/chat state to SQLite so closing the app never loses work."""
+    """Save unfinished wizard state to SQLite so closing the browser never loses work."""
     snapshot = {k: st.session_state.get(k) for k in DRAFT_KEYS}
     try:
         save_draft(snapshot)
@@ -358,7 +476,7 @@ def _init_state() -> None:
         "authenticated": False,
         "auth_token": "",
         "resumed_from_draft": False,
-        "page_mode": "wizard",  # 'wizard' | 'chat' | 'history'
+        "page_mode": "wizard",  # 'wizard' | 'history'
         "wizard_step": 1,
         "client_name": "",
         "location": "",
@@ -387,7 +505,6 @@ def _init_state() -> None:
         "generated_pdf": None,
         "generated_filename": "",
         "saved_qid": None,
-        "chat_step": 1,
     }
 
     first_boot = "state_initialized" not in st.session_state
@@ -397,13 +514,11 @@ def _init_state() -> None:
 
     if first_boot:
         st.session_state["state_initialized"] = True
-        # Auto-restore session auth if a valid token is in URL query params
         url_token = st.query_params.get("s", "")
         if url_token and validate_auth_token(url_token):
             st.session_state["authenticated"] = True
             st.session_state["auth_token"] = url_token
 
-        # Restore paused quotation draft from SQLite
         draft = load_draft()
         if draft:
             has_progress = bool(
@@ -416,6 +531,8 @@ def _init_state() -> None:
                 for k in DRAFT_KEYS:
                     if k in draft and draft[k] is not None:
                         st.session_state[k] = draft[k]
+                if st.session_state["page_mode"] not in ("wizard", "history"):
+                    st.session_state["page_mode"] = "wizard"
                 st.session_state["resumed_from_draft"] = True
 
 
@@ -423,7 +540,6 @@ def _reset_for_new_quotation() -> None:
     clear_draft()
     st.session_state["resumed_from_draft"] = False
     st.session_state["wizard_step"] = 1
-    st.session_state["chat_step"] = 1
     st.session_state["client_name"] = ""
     st.session_state["location"] = ""
     st.session_state["amount_raw"] = ""
@@ -482,10 +598,10 @@ def _render_pin_screen() -> None:
         """
         <div class="sky-hero">
             <div class="sky-hero-top">
-                <h1>SKYLIFT ELEVATORS</h1>
-                <span class="live-pill"><span class="live-dot"></span> Studio Ready</span>
+                <div class="sky-hero-title">SKYLIFT ELEVATORS</div>
+                <span class="live-pill"><span class="live-dot"></span> Ready</span>
             </div>
-            <p class="sky-hero-sub">Smart Quotation Studio &bull; Enter 4-Digit PIN</p>
+            <div class="sky-hero-sub">Quotation Maker &bull; Enter your 4-digit PIN</div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -496,10 +612,10 @@ def _render_pin_screen() -> None:
             "4-Digit PIN",
             type="password",
             max_chars=4,
-            placeholder="••••",
+            placeholder="Enter 4-digit PIN (default 1234)",
         )
         remember_me = st.checkbox("Keep me signed in on this phone (14 days)", value=True)
-        submitted = st.form_submit_button("⚡ Unlock Studio", type="primary")
+        submitted = st.form_submit_button("🔓 Unlock App", type="primary", use_container_width=True)
         if submitted:
             if pin_input.strip() == _get_app_pin():
                 st.session_state["authenticated"] = True
@@ -518,54 +634,45 @@ def _render_top_bar() -> None:
         <div class="sky-hero">
             <div class="sky-hero-top">
                 <div>
-                    <h1>SKYLIFT ELEVATORS</h1>
-                    <p class="sky-hero-sub">Instant A4 Quotations &bull; Auto-Saved Drafts</p>
+                    <div class="sky-hero-title">SKYLIFT ELEVATORS</div>
+                    <div class="sky-hero-sub">Mobile Quotation Maker</div>
                 </div>
-                <span class="live-pill"><span class="live-dot"></span> Ready</span>
+                <span class="live-pill"><span class="live-dot"></span> Auto-Saved</span>
             </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    c1, c2, c3 = st.columns(3)
+    c1, c2 = st.columns(2)
     with c1:
         if st.button(
-            "⚡ Wizard",
+            "📝 New Quote",
             type="primary" if st.session_state["page_mode"] == "wizard" else "secondary",
+            use_container_width=True,
         ):
             st.session_state["page_mode"] = "wizard"
             _persist_draft()
             st.rerun()
     with c2:
         if st.button(
-            "💬 Quick Chat",
-            type="primary" if st.session_state["page_mode"] == "chat" else "secondary",
-        ):
-            st.session_state["page_mode"] = "chat"
-            _persist_draft()
-            st.rerun()
-    with c3:
-        if st.button(
             "📂 History",
             type="primary" if st.session_state["page_mode"] == "history" else "secondary",
+            use_container_width=True,
         ):
             st.session_state["page_mode"] = "history"
             _persist_draft()
             st.rerun()
 
-    if st.session_state.get("resumed_from_draft") and st.session_state["page_mode"] in ("wizard", "chat"):
-        cname = st.session_state.get("client_name") or "Draft"
-        rc1, rc2 = st.columns([3, 1.3])
-        with rc1:
-            st.markdown(
-                f'<div class="resume-banner">⏸️ Resumed paused quotation: <b>{html.escape(cname)}</b></div>',
-                unsafe_allow_html=True,
-            )
-        with rc2:
-            if st.button("🗑️ Start Fresh"):
-                _reset_for_new_quotation()
-                st.rerun()
+    if st.session_state.get("resumed_from_draft") and st.session_state["page_mode"] == "wizard":
+        cname = st.session_state.get("client_name") or "Paused Draft"
+        st.markdown(
+            f'<div class="resume-banner">⏸️ Resumed where you paused: <b>{html.escape(cname)}</b></div>',
+            unsafe_allow_html=True,
+        )
+        if st.button("🗑️ Discard Draft & Start Fresh", use_container_width=True):
+            _reset_for_new_quotation()
+            st.rerun()
 
 
 def _render_stepper(current_step: int) -> None:
@@ -578,7 +685,7 @@ def _render_stepper(current_step: int) -> None:
 
 
 def _render_direct_whatsapp_share(pdf_bytes: bytes, filename: str, wa_msg: str) -> None:
-    """Render a native Web Share API button that sends the actual PDF file to WhatsApp on phones."""
+    """Render a full-width native Web Share button that sends the actual PDF file on phones."""
     b64 = base64.b64encode(pdf_bytes).decode("ascii")
     fn_js = json.dumps(filename)
     msg_js = json.dumps(wa_msg)
@@ -591,15 +698,16 @@ def _render_direct_whatsapp_share(pdf_bytes: bytes, filename: str, wa_msg: str) 
         <head>
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <style>
+          * {{ box-sizing: border-box; }}
           body {{ margin: 0; padding: 2px 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: transparent; }}
           .wa-direct-btn {{
             width: 100%;
-            min-height: 52px;
+            min-height: 54px;
             border: none;
             border-radius: 16px;
             background: linear-gradient(135deg, #22C55E 0%, #16A34A 100%);
             color: #FFFFFF;
-            font-size: 16px;
+            font-size: 16.5px;
             font-weight: 800;
             cursor: pointer;
             box-shadow: 0 10px 22px -6px rgba(22, 163, 74, 0.45);
@@ -610,11 +718,12 @@ def _render_direct_whatsapp_share(pdf_bytes: bytes, filename: str, wa_msg: str) 
           }}
           .wa-direct-btn:active {{ transform: scale(0.98); }}
           .hint {{
-            font-size: 12.5px;
-            color: #475569;
-            margin-top: 6px;
+            font-size: 13.5px;
+            color: #334155;
+            margin-top: 8px;
             text-align: center;
             font-weight: 600;
+            line-height: 1.4;
           }}
         </style>
         </head>
@@ -622,7 +731,7 @@ def _render_direct_whatsapp_share(pdf_bytes: bytes, filename: str, wa_msg: str) 
           <button class="wa-direct-btn" onclick="sharePdf()">
             <span>📲 Send PDF Directly to WhatsApp</span>
           </button>
-          <div class="hint" id="waHint">On mobile, this opens your Share Sheet with the PDF attached — tap WhatsApp!</div>
+          <div class="hint" id="waHint">Tap to open your phone Share Sheet with the PDF attached — then pick WhatsApp!</div>
           <script>
             async function sharePdf() {{
               const hint = document.getElementById('waHint');
@@ -645,7 +754,6 @@ def _render_direct_whatsapp_share(pdf_bytes: bytes, filename: str, wa_msg: str) 
               }} catch (err) {{
                 if (err && err.name === "AbortError") return;
               }}
-              // Fallback for desktop browsers that block navigator.share(files)
               const link = document.createElement("a");
               link.href = "data:application/pdf;base64,{b64}";
               link.download = {fn_js};
@@ -659,7 +767,7 @@ def _render_direct_whatsapp_share(pdf_bytes: bytes, filename: str, wa_msg: str) 
         </body>
         </html>
         """,
-        height=92,
+        height=105,
     )
 
 
@@ -687,8 +795,8 @@ def _render_step_1() -> None:
         st.markdown(
             f"""
             <div class="gold-highlight">
-                <b>Formatted:</b> {format_rupees(parsed_amt)}<br/>
-                <small>{number_to_indian_words(parsed_amt)}</small>
+                <b>Amount:</b> {format_rupees(parsed_amt)}<br/>
+                <span style="font-size:0.96rem;">{number_to_indian_words(parsed_amt)}</span>
             </div>
             """,
             unsafe_allow_html=True,
@@ -712,7 +820,7 @@ def _render_step_1() -> None:
     if changed:
         _persist_draft()
 
-    if st.button("Next: Lift Specs →", type="primary"):
+    if st.button("Next: Lift Details →", type="primary", use_container_width=True):
         if not client_name.strip():
             st.error("Please enter the Client Name.")
             return
@@ -816,13 +924,13 @@ def _render_step_2() -> None:
         c1, c2 = st.columns(2)
         with c1:
             st.session_state["shaft_width"] = st.text_input(
-                "Shaft Width (feet)",
+                "Shaft Width (ft)",
                 value=st.session_state["shaft_width"],
                 placeholder="e.g. 5.7",
             )
         with c2:
             st.session_state["shaft_depth"] = st.text_input(
-                "Shaft Depth (feet)",
+                "Shaft Depth (ft)",
                 value=st.session_state["shaft_depth"],
                 placeholder="e.g. 5.8",
             )
@@ -846,12 +954,12 @@ def _render_step_2() -> None:
 
     b1, b2 = st.columns(2)
     with b1:
-        if st.button("← Back"):
+        if st.button("← Back", use_container_width=True):
             st.session_state["wizard_step"] = 1
             _persist_draft()
             st.rerun()
     with b2:
-        if st.button("Next: Upload Items →", type="primary"):
+        if st.button("Next: Items →", type="primary", use_container_width=True):
             st.session_state["wizard_step"] = 3
             _persist_draft()
             st.rerun()
@@ -887,7 +995,7 @@ def _process_raw_items(raw_lines: list[str]) -> None:
 
 def _handle_uploaded_supplier_file(uploaded: Any) -> None:
     sig = f"{uploaded.name}:{uploaded.size}"
-    if st.button("📷 Read Uploaded File", type="primary") or st.session_state["last_upload_sig"] != sig:
+    if st.button("📷 Read Uploaded File", type="primary", use_container_width=True) or st.session_state["last_upload_sig"] != sig:
         with st.spinner("Reading supplier items..."):
             try:
                 file_bytes = uploaded.getvalue()
@@ -948,7 +1056,7 @@ def _render_review_items_block() -> None:
             )
             ec1, ec2 = st.columns(2)
             with ec1:
-                if st.button("💾 Save", key=f"save_main_{idx}", type="primary"):
+                if st.button("💾 Save", key=f"save_main_{idx}", type="primary", use_container_width=True):
                     cleaned = " ".join(new_val.strip().split())
                     if cleaned:
                         if item.get("ocr_text"):
@@ -961,36 +1069,36 @@ def _render_review_items_block() -> None:
                     _persist_draft()
                     st.rerun()
             with ec2:
-                if st.button("Cancel", key=f"cancel_main_{idx}"):
+                if st.button("Cancel", key=f"cancel_main_{idx}", use_container_width=True):
                     st.session_state["editing_main_idx"] = None
                     st.rerun()
         else:
             c1, c2, c3, c4 = st.columns(4)
             with c1:
-                if st.button("✏️ Edit", key=f"btn_edit_m_{idx}"):
+                if st.button("✏️ Edit", key=f"btn_edit_m_{idx}", use_container_width=True):
                     st.session_state["editing_main_idx"] = idx
                     st.rerun()
             with c2:
-                if st.button("🗑️ Del", key=f"btn_del_m_{idx}"):
+                if st.button("🗑️ Del", key=f"btn_del_m_{idx}", use_container_width=True):
                     removed = main_items.pop(idx)
                     if removed.get("ocr_text"):
                         save_correction(removed["ocr_text"], "", action="delete")
                     _persist_draft()
                     st.rerun()
             with c3:
-                if st.button("⬆️", key=f"btn_up_m_{idx}", disabled=(idx == 0)):
+                if st.button("⬆️", key=f"btn_up_m_{idx}", disabled=(idx == 0), use_container_width=True):
                     main_items[idx - 1], main_items[idx] = main_items[idx], main_items[idx - 1]
                     _persist_draft()
                     st.rerun()
             with c4:
-                if st.button("⬇️", key=f"btn_dn_m_{idx}", disabled=(idx == len(main_items) - 1)):
+                if st.button("⬇️", key=f"btn_dn_m_{idx}", disabled=(idx == len(main_items) - 1), use_container_width=True):
                     main_items[idx + 1], main_items[idx] = main_items[idx], main_items[idx + 1]
                     _persist_draft()
                     st.rerun()
 
     with st.form("add_main_item_form", clear_on_submit=True):
         new_item_txt = st.text_input("Add an item", placeholder="Type item name to add...")
-        if st.form_submit_button("➕ Add Item"):
+        if st.form_submit_button("➕ Add Item", type="primary", use_container_width=True):
             cleaned = " ".join(new_item_txt.strip().split())
             if cleaned:
                 add_custom_item(cleaned)
@@ -1012,7 +1120,7 @@ def _render_review_items_block() -> None:
 
     st.markdown("---")
     st.subheader("⚡ Electrical items (auto-added)")
-    if st.button("⚡ Add electrical items"):
+    if st.button("⚡ Add electrical items", use_container_width=True):
         _run_electrical_auto_add()
         st.rerun()
 
@@ -1036,7 +1144,7 @@ def _render_review_items_block() -> None:
                 )
                 ec1, ec2 = st.columns(2)
                 with ec1:
-                    if st.button("💾 Save", key=f"save_elec_{idx}", type="primary"):
+                    if st.button("💾 Save", key=f"save_elec_{idx}", type="primary", use_container_width=True):
                         cleaned = " ".join(new_ev.strip().split())
                         if cleaned:
                             eitem["name"] = cleaned
@@ -1044,27 +1152,27 @@ def _render_review_items_block() -> None:
                         _persist_draft()
                         st.rerun()
                 with ec2:
-                    if st.button("Cancel", key=f"cancel_elec_{idx}"):
+                    if st.button("Cancel", key=f"cancel_elec_{idx}", use_container_width=True):
                         st.session_state["editing_elec_idx"] = None
                         st.rerun()
             else:
                 c1, c2, c3, c4 = st.columns(4)
                 with c1:
-                    if st.button("✏️ Edit", key=f"btn_edit_e_{idx}"):
+                    if st.button("✏️ Edit", key=f"btn_edit_e_{idx}", use_container_width=True):
                         st.session_state["editing_elec_idx"] = idx
                         st.rerun()
                 with c2:
-                    if st.button("🗑️ Del", key=f"btn_del_e_{idx}"):
+                    if st.button("🗑️ Del", key=f"btn_del_e_{idx}", use_container_width=True):
                         elec_items.pop(idx)
                         _persist_draft()
                         st.rerun()
                 with c3:
-                    if st.button("⬆️", key=f"btn_up_e_{idx}", disabled=(idx == 0)):
+                    if st.button("⬆️", key=f"btn_up_e_{idx}", disabled=(idx == 0), use_container_width=True):
                         elec_items[idx - 1], elec_items[idx] = elec_items[idx], elec_items[idx - 1]
                         _persist_draft()
                         st.rerun()
                 with c4:
-                    if st.button("⬇️", key=f"btn_dn_e_{idx}", disabled=(idx == len(elec_items) - 1)):
+                    if st.button("⬇️", key=f"btn_dn_e_{idx}", disabled=(idx == len(elec_items) - 1), use_container_width=True):
                         elec_items[idx + 1], elec_items[idx] = elec_items[idx], elec_items[idx + 1]
                         _persist_draft()
                         st.rerun()
@@ -1083,7 +1191,7 @@ def _render_step_3() -> None:
     if uploaded is not None:
         _handle_uploaded_supplier_file(uploaded)
 
-    if st.button("⌨️ Type / paste items instead"):
+    if st.button("⌨️ Type / paste items instead", use_container_width=True):
         st.session_state["show_paste_box"] = not st.session_state["show_paste_box"]
 
     if st.session_state["show_paste_box"]:
@@ -1092,7 +1200,7 @@ def _render_step_3() -> None:
             height=180,
             placeholder="Brackets\nGuide Clips (Car + Counter)\nSS 202 910 O/P Door Frames with Sill\n...",
         )
-        if st.button("Use Pasted Items", type="primary"):
+        if st.button("Use Pasted Items", type="primary", use_container_width=True):
             lines = parse_pasted_items(pasted)
             if not lines:
                 st.warning("Please type or paste at least one item.")
@@ -1107,12 +1215,12 @@ def _render_step_3() -> None:
     st.markdown("---")
     b1, b2 = st.columns(2)
     with b1:
-        if st.button("← Back"):
+        if st.button("← Back", use_container_width=True):
             st.session_state["wizard_step"] = 2
             _persist_draft()
             st.rerun()
     with b2:
-        if st.button("Next: Preview & PDF →", type="primary"):
+        if st.button("Next: Preview →", type="primary", use_container_width=True):
             if not st.session_state["main_items"] and not st.session_state["electrical_items"]:
                 st.error("Please add at least one item before creating the PDF.")
                 return
@@ -1154,7 +1262,6 @@ def _generate_and_save_pdf() -> None:
     st.session_state["generated_pdf"] = pdf_bytes
     st.session_state["generated_filename"] = fname
     st.session_state["saved_qid"] = qid
-    # Clear paused draft now that the quotation has been finalized
     clear_draft()
     st.session_state["resumed_from_draft"] = False
 
@@ -1171,30 +1278,41 @@ def _render_step_4() -> None:
     main_names = [x["name"] for x in st.session_state["main_items"]]
     elec_names = [x["name"] for x in st.session_state["electrical_items"]]
 
-    shaft_line = ""
+    rows_html = [
+        f'<div class="kv-row"><span class="kv-label">Client</span><span class="kv-val">{html.escape(client_name)}</span></div>'
+    ]
+    if location:
+        rows_html.append(
+            f'<div class="kv-row"><span class="kv-label">Location</span><span class="kv-val">{html.escape(location)}</span></div>'
+        )
+    rows_html.extend(
+        [
+            f'<div class="kv-row"><span class="kv-label">Date</span><span class="kv-val">{html.escape(quotation_date)}</span></div>',
+            f'<div class="kv-row"><span class="kv-label">Lift</span><span class="kv-val">{html.escape(form_answers["floors_label"])} ({form_answers["stops"]} Stops) &bull; {html.escape(str(form_answers["passengers"]))}P</span></div>',
+            f'<div class="kv-row"><span class="kv-label">Gate</span><span class="kv-val">{html.escape(form_answers["gate_type"])}</span></div>',
+            f'<div class="kv-row"><span class="kv-label">Materials</span><span class="kv-val">{html.escape(form_answers["door_frames"])} Frames &bull; {html.escape(form_answers["cabin"])} Cabin</span></div>',
+        ]
+    )
     if form_answers["show_shaft"]:
-        shaft_line = f"<br/><b>Shaft:</b> {html.escape(form_answers['shaft_width'])} x {html.escape(form_answers['shaft_depth'])} ft"
+        rows_html.append(
+            f'<div class="kv-row"><span class="kv-label">Shaft Size</span><span class="kv-val">{html.escape(form_answers["shaft_width"])} x {html.escape(form_answers["shaft_depth"])} ft</span></div>'
+        )
+    rows_html.append(
+        f'<div class="kv-row"><span class="kv-label">Items</span><span class="kv-val">{len(main_names)} main + {len(elec_names)} electrical ({len(main_names) + len(elec_names)} total)</span></div>'
+    )
 
-    loc_line = f"<br/><b>Location:</b> {html.escape(location)}" if location else ""
+    st.markdown(f'<div class="glass-card">{"".join(rows_html)}</div>', unsafe_allow_html=True)
     st.markdown(
         f"""
-        <div class="glass-card">
-            <b>Client:</b> {html.escape(client_name)}{loc_line}<br/>
-            <b>Date:</b> {html.escape(quotation_date)}<br/>
-            <b>Lift:</b> {html.escape(form_answers['floors_label'])} ({form_answers['stops']} Stops),
-            {html.escape(str(form_answers['passengers']))} Passengers, {html.escape(form_answers['gate_type'])}<br/>
-            <b>Materials:</b> Door Frames {html.escape(form_answers['door_frames'])} | Cabin {html.escape(form_answers['cabin'])}{shaft_line}<br/>
-            <b>Items:</b> {len(main_names)} main + {len(elec_names)} electrical ({len(main_names) + len(elec_names)} total)
-        </div>
         <div class="gold-highlight">
-            <b>Amount:</b> {format_rupees(amount)}<br/>
-            <small>{number_to_indian_words(amount)}</small>
+            <b>Total Amount:</b> {format_rupees(amount)}<br/>
+            <span style="font-size:0.96rem;">{number_to_indian_words(amount)}</span>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    if st.button("⚡ Make PDF", type="primary"):
+    if st.button("📄 Make PDF", type="primary", use_container_width=True):
         if not client_name or amount <= 0:
             st.error("Client name and a valid amount > 0 are required.")
         else:
@@ -1218,141 +1336,17 @@ def _render_step_4() -> None:
             data=st.session_state["generated_pdf"],
             file_name=st.session_state["generated_filename"],
             mime="application/pdf",
+            use_container_width=True,
         )
 
     b1, b2 = st.columns(2)
     with b1:
-        if st.button("← Back to Review"):
+        if st.button("← Back", use_container_width=True):
             st.session_state["wizard_step"] = 3
             _persist_draft()
             st.rerun()
     with b2:
-        if st.button("🆕 Start New Quotation"):
-            _reset_for_new_quotation()
-            st.rerun()
-
-
-def _render_quick_chat_mode() -> None:
-    """Conversational WhatsApp-like bot flow right inside the app."""
-    st.subheader("💬 Quick Quotation Chat Bot")
-    st.caption(
-        "Answer in quick chat messages or upload the supplier photo directly — get the PDF in seconds."
-    )
-
-    cstep = int(st.session_state.get("chat_step", 1))
-
-    # Render conversation history bubbles
-    st.markdown(
-        '<div class="chat-bot-bubble">👋 Namaste! Who is this quotation for, and what is the amount in ₹?</div>',
-        unsafe_allow_html=True,
-    )
-    if st.session_state["client_name"] and parse_amount(st.session_state["amount_raw"]) > 0 and cstep > 1:
-        amt_fmt = format_rupees(parse_amount(st.session_state["amount_raw"]))
-        loc_txt = f" ({st.session_state['location']})" if st.session_state["location"] else ""
-        st.markdown(
-            f'<div class="chat-user-bubble">{html.escape(st.session_state["client_name"])}{html.escape(loc_txt)} • {amt_fmt}</div>',
-            unsafe_allow_html=True,
-        )
-
-    if cstep == 1:
-        with st.form("chat_s1"):
-            cname = st.text_input("Client Name *", value=st.session_state["client_name"], placeholder="e.g. Suresh Garu")
-            loc = st.text_input("Location (optional)", value=st.session_state["location"], placeholder="e.g. Kukatpally")
-            amt = st.text_input("Amount (₹) *", value=st.session_state["amount_raw"], placeholder="e.g. 585000")
-            if st.form_submit_button("Send →", type="primary"):
-                if not cname.strip() or parse_amount(amt) <= 0:
-                    st.error("Please enter both Client Name and Amount > 0.")
-                else:
-                    st.session_state["client_name"] = cname
-                    st.session_state["location"] = loc
-                    st.session_state["amount_raw"] = amt
-                    st.session_state["chat_step"] = 2
-                    _persist_draft()
-                    st.rerun()
-        return
-
-    st.markdown(
-        '<div class="chat-bot-bubble">🛗 Got it! Pick the lift specs & whether to auto-add electrical items:</div>',
-        unsafe_allow_html=True,
-    )
-    if cstep > 2:
-        fa = _build_form_answers()
-        st.markdown(
-            f'<div class="chat-user-bubble">{fa["floors_label"]} ({fa["stops"]} Stops) • {fa["gate_type"]} • {fa["passengers"]}P • {fa["door_frames"]} / {fa["cabin"]} • Electrical: {st.session_state["auto_electrical"]}</div>',
-            unsafe_allow_html=True,
-        )
-
-    if cstep == 2:
-        floor_opts = ["G+1", "G+2", "G+3", "G+4", "G+5", "G+6", "G+7"]
-        st.session_state["floors_choice"] = st.radio("Floors", floor_opts, index=floor_opts.index(st.session_state["floors_choice"]) if st.session_state["floors_choice"] in floor_opts else 3, horizontal=True, key="chat_fl")
-        st.session_state["gate_type"] = st.radio("Gate Type", ["Collapsible Gate", "Auto Door"], index=0 if st.session_state["gate_type"] == "Collapsible Gate" else 1, horizontal=True, key="chat_gt")
-        st.session_state["passengers_choice"] = st.radio("Passengers", ["4", "6", "8", "10"], index=["4", "6", "8", "10"].index(st.session_state["passengers_choice"]) if st.session_state["passengers_choice"] in ["4", "6", "8", "10"] else 1, horizontal=True, key="chat_ps")
-        st.session_state["door_frames"] = st.radio("Door Frames", ["SS 202", "SS 304", "MS"], index=["SS 202", "SS 304", "MS"].index(st.session_state["door_frames"]), horizontal=True, key="chat_df")
-        st.session_state["cabin"] = st.radio("Cabin", ["SS 202", "SS 304"], index=["SS 202", "SS 304"].index(st.session_state["cabin"]), horizontal=True, key="chat_cb")
-        st.session_state["controller"] = st.radio("Controller", ["HP Mount Controller", "Controller Panel with VVVF Drive", "None"], index=["HP Mount Controller", "Controller Panel with VVVF Drive", "None"].index(st.session_state["controller"]), key="chat_ct")
-        st.session_state["include_ard"] = st.radio("Include ARD with Battery?", ["Yes", "No"], index=0 if st.session_state["include_ard"] == "Yes" else 1, horizontal=True, key="chat_ard")
-        st.session_state["auto_electrical"] = st.radio("Auto-add electrical items?", ["Yes", "No"], index=0 if st.session_state["auto_electrical"] == "Yes" else 1, horizontal=True, key="chat_ae")
-        _persist_draft()
-        if st.button("Confirm Specs →", type="primary"):
-            st.session_state["chat_step"] = 3
-            _persist_draft()
-            st.rerun()
-        return
-
-    st.markdown(
-        '<div class="chat-bot-bubble">📷 Send the supplier list photo / PDF (or paste items below) and I will build your PDF right away!</div>',
-        unsafe_allow_html=True,
-    )
-
-    uploaded = st.file_uploader(
-        "Send Supplier Image or PDF",
-        type=["jpg", "jpeg", "png", "webp", "pdf"],
-        key="chat_uploader",
-    )
-    if uploaded is not None:
-        _handle_uploaded_supplier_file(uploaded)
-
-    pasted = st.text_area("Or paste/type items here (one per line)", height=120, key="chat_paste")
-    if st.button("Load Pasted Items"):
-        lines = parse_pasted_items(pasted)
-        if lines:
-            _process_raw_items(lines)
-            st.rerun()
-
-    if st.session_state["main_items"]:
-        st.markdown(
-            f'<div class="chat-user-bubble">Uploaded {len(st.session_state["main_items"])} main + {len(st.session_state["electrical_items"])} electrical items</div>',
-            unsafe_allow_html=True,
-        )
-        with st.expander("Tap to edit/review items before sending PDF", expanded=False):
-            _render_review_items_block()
-
-        if st.button("⚡ Generate Quotation PDF Now", type="primary"):
-            with st.spinner("Building your PDF..."):
-                _generate_and_save_pdf()
-            st.success("Ready! Send it directly on WhatsApp below:")
-
-    if st.session_state["generated_pdf"]:
-        fa = _build_form_answers()
-        cname = st.session_state["client_name"].strip()
-        amt = parse_amount(st.session_state["amount_raw"])
-        wa_msg = (
-            f"Namaste {cname}, please find attached the Skylift Elevators quotation "
-            f"({fa['floors_label']}, {fa['passengers']} Passengers, {fa['gate_type']}) "
-            f"for {format_rupees(amt)}."
-        )
-        _render_direct_whatsapp_share(
-            st.session_state["generated_pdf"],
-            st.session_state["generated_filename"],
-            wa_msg,
-        )
-        st.download_button(
-            "⬇️ Download PDF",
-            data=st.session_state["generated_pdf"],
-            file_name=st.session_state["generated_filename"],
-            mime="application/pdf",
-        )
-        if st.button("🆕 Start Another Quote"):
+        if st.button("🆕 New Quote", use_container_width=True):
             _reset_for_new_quotation()
             st.rerun()
 
@@ -1395,8 +1389,13 @@ def _render_quotation_card(q: dict[str, Any], key_prefix: str) -> None:
     st.markdown(
         f"""
         <div class="glass-card">
-            <b>{html.escape(q['client_name'])}</b> &bull; <span style="color:#0284C7;font-weight:800;">{amt_str}</span><br/>
-            <small style="color:#475569;">Date: {html.escape(q['quotation_date'])} &bull; {html.escape(fa.get('floors_label', ''))} &bull; {html.escape(fa.get('gate_type', ''))}</small>
+            <div class="kv-row">
+                <span style="font-weight:800;font-size:1.08rem;">{html.escape(q['client_name'])}</span>
+                <span style="color:#0284C7 !important;font-weight:800;font-size:1.08rem;">{amt_str}</span>
+            </div>
+            <div style="color:#475569 !important;font-size:0.94rem;margin-top:0.25rem;">
+                {html.escape(q['quotation_date'])} &bull; {html.escape(fa.get('floors_label', ''))} &bull; {html.escape(fa.get('gate_type', ''))}
+            </div>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1417,14 +1416,15 @@ def _render_quotation_card(q: dict[str, Any], key_prefix: str) -> None:
                 electrical_items=elec_names,
             )
         st.download_button(
-            "⬇️ Download again",
+            "⬇️ Download",
             data=pdf_bytes,
             file_name=safe_pdf_filename(q["client_name"]),
             mime="application/pdf",
             key=f"{key_prefix}_dl_{q['id']}",
+            use_container_width=True,
         )
     with c2:
-        if st.button("📋 Use as starting point", key=f"{key_prefix}_use_{q['id']}", type="primary"):
+        if st.button("📋 Use Again", key=f"{key_prefix}_use_{q['id']}", type="primary", use_container_width=True):
             _load_quotation_into_wizard(q)
             st.rerun()
 
@@ -1457,6 +1457,7 @@ def _render_history_page() -> None:
         data=backup_json.encode("utf-8"),
         file_name=f"skylift_backup_{date.today().strftime('%d-%m-%Y')}.json",
         mime="application/json",
+        use_container_width=True,
     )
 
     restore_file = st.file_uploader(
@@ -1465,7 +1466,7 @@ def _render_history_page() -> None:
         key="restore_uploader",
     )
     if restore_file is not None:
-        if st.button("♻️ Restore Backup Now", type="primary"):
+        if st.button("♻️ Restore Backup Now", type="primary", use_container_width=True):
             try:
                 q_n, c_n, i_n = restore_backup_json(restore_file.getvalue().decode("utf-8"))
                 st.success(f"Restored {q_n} quotations, {c_n} corrections, and {i_n} custom items!")
@@ -1474,7 +1475,7 @@ def _render_history_page() -> None:
                 st.error(f"Could not restore backup: {exc}")
 
     st.markdown("---")
-    if st.button("🔒 Lock App (Require PIN Next Open)"):
+    if st.button("🔒 Lock App (Require PIN Next Open)", use_container_width=True):
         revoke_auth_token(st.session_state.get("auth_token"))
         st.session_state["authenticated"] = False
         st.session_state["auth_token"] = ""
@@ -1484,7 +1485,7 @@ def _render_history_page() -> None:
 
 
 def main() -> None:
-    _inject_genz_css()
+    _inject_app_css()
     _init_state()
 
     if not st.session_state["authenticated"]:
@@ -1492,12 +1493,8 @@ def main() -> None:
         return
 
     _render_top_bar()
-    mode = st.session_state["page_mode"]
-    if mode == "history":
+    if st.session_state["page_mode"] == "history":
         _render_history_page()
-        return
-    if mode == "chat":
-        _render_quick_chat_mode()
         return
 
     step = st.session_state["wizard_step"]
